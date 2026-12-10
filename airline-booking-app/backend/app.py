@@ -375,6 +375,35 @@ def search_flights():
     except Exception as e:
         return error_response(e)
 
+@app.route("/card", methods=["POST"])
+def add_card():
+    data = request.get_json(silent=True) or {}
+
+    required = [
+        "card_number", "cardholder_name",
+        "expiration_date", "customer_email",
+        "billing_address_id"
+    ]
+
+    if any(not data.get(field) for field in required):
+        return jsonify({"error": "Missing payment information"}), 400
+
+    try:
+        execute_query(
+            """
+            INSERT INTO CREDIT_CARD
+            (card_number, cardholder_name, expiration_date,
+             customer_email, billing_address_id)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            tuple(data[field] for field in required)
+        )
+
+        return jsonify({"message": "Payment method added"}), 201
+
+    except Exception as e:
+        return error_response(e)
+
 # View payment methods
 @app.route("/cards/<email>", methods=["GET"])
 def get_cards(email):
