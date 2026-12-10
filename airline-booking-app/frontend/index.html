@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkyRoute | Flight Booking</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+
+<header class="header">
+    <div class="container header-content">
+        <h1 class="logo">SkyRoute</h1>
+
+        <nav class="navigation">
+            <a href="#home">Home</a>
+            <a href="#search">Find Flights</a>
+            <a href="#bookings">My Bookings</a>
+            <a href="#account">My Account</a>
+        </nav>
+    </div>
+</header>
+
+<main>
+
+    <!-- Home -->
+    <section id="home" class="hero">
+        <div class="container">
+            <h2>Where would you like to go?</h2>
+            <p>Search flights, compare prices, and manage your reservations.</p>
+            <a href="#search" class="button primary">Find Flights</a>
+        </div>
+    </section>
+
+    <!-- Flight Search -->
+    <section id="search" class="section">
+        <div class="container">
+            <h2>Search Flights</h2>
+            <p class="section-description">
+                Find available flights for your next trip.
+            </p>
+
+            <div class="card">
+                <form id="flight-search-form">
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="origin">Departure Airport</label>
+                            <select id="origin" name="origin" required>
+                                <option value="">Select departure</option>
+                                <option value="ORD">Chicago O'Hare (ORD)</option>
+                                <option value="MDW">Chicago Midway (MDW)</option>
+                                <option value="LAX">Los Angeles (LAX)</option>
+                                <option value="JFK">New York JFK (JFK)</option>
+                                <option value="ATL">Atlanta (ATL)</option>
+                                <option value="DFW">Dallas (DFW)</option>
+                                <option value="DEN">Denver (DEN)</option>
+                                <option value="SFO">San Francisco (SFO)</option>
+                                <option value="MIA">Miami (MIA)</option>
+                                <option value="SEA">Seattle (SEA)</option>
+                                <option value="BOS">Boston (BOS)</option>
+                                <option value="LAS">Las Vegas (LAS)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="destination">Destination Airport</label>
+                            <select id="destination" name="destination" required>
+                                <option value="">Select destination</option>
+                                <option value="ORD">Chicago O'Hare (ORD)</option>
+                                <option value="MDW">Chicago Midway (MDW)</option>
+                                <option value="LAX">Los Angeles (LAX)</option>
+                                <option value="JFK">New York JFK (JFK)</option>
+                                <option value="ATL">Atlanta (ATL)</option>
+                                <option value="DFW">Dallas (DFW)</option>
+                                <option value="DEN">Denver (DEN)</option>
+                                <option value="SFO">San Francisco (SFO)</option>
+                                <option value="MIA">Miami (MIA)</option>
+                                <option value="SEA">Seattle (SEA)</option>
+                                <option value="BOS">Boston (BOS)</option>
+                                <option value="LAS">Las Vegas (LAS)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="departure-date">Departure Date</label>
+                            <input
+                                type="date"
+                                id="departure-date"
+                                name="date"
+                                required
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="trip-type">Trip Type</label>
+                            <select id="trip-type" name="trip_type">
+                                <option value="one-way">One Way</option>
+                                <option value="round-trip">Round Trip</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" id="return-date-group" hidden>
+                            <label for="return-date">Return Date</label>
+                            <input
+                                type="date"
+                                id="return-date"
+                                name="return_date"
+                            >
+                        </div>
+                    </div>
+
+                    <h3>Search Preferences</h3>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="max-connections">
+                                Maximum Connections
+                            </label>
+                            <select id="max-connections" name="max_connections">
+                                <option value="0">Direct Only</option>
+                                <option value="1" selected>1 Connection</option>
+                                <option value="2">2 Connections</option>
+                                <option value="3">3 Connections</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="max-price">Maximum Price ($)</label>
+                            <input
+                                type="number"
+                                id="max-price"
+                                name="max_price"
+                                min="0"
+                                step="0.01"
+                                placeholder="No limit"
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="max-duration">
+                                Maximum Duration (Hours)
+                            </label>
+                            <input
+                                type="number"
+                                id="max-duration"
+                                name="max_duration"
+                                min="1"
+                                step="1"
+                                placeholder="No limit"
+                            >
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="seat-class">Seat Class</label>
+                            <select id="seat-class" name="seat_class">
+                                <option value="Economy">Economy</option>
+                                <option value="First">First Class</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="sort">Sort Results</label>
+                            <select id="sort" name="sort">
+                                <option value="price">Lowest Price</option>
+                                <option value="duration">Shortest Duration</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="button primary">
+                        Search Flights
+                    </button>
+
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Search Results -->
+    <section id="results" class="section alternate">
+        <div class="container">
+            <h2>Available Flights</h2>
+            <p class="section-description">
+                Select a flight to view details and book.
+            </p>
+
+            <div id="flight-results" class="results-container">
+                <p>Search for flights to see available options.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Registration -->
+    <section id="register" class="section">
+        <div class="container">
+            <h2>Create an Account</h2>
+
+            <div class="card">
+                <form id="registration-form">
+
+                    <div class="form-group">
+                        <label for="register-name">Full Name</label>
+                        <input
+                            type="text"
+                            id="register-name"
+                            name="name"
+                            maxlength="100"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="register-email">Email Address</label>
+                        <input
+                            type="email"
+                            id="register-email"
+                            name="email"
+                            maxlength="320"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="home-airport">Home Airport</label>
+                        <select id="home-airport" name="home_airport">
+                            <option value="">Select home airport</option>
+                            <option value="ORD">Chicago O'Hare</option>
+                            <option value="MDW">Chicago Midway</option>
+                            <option value="LAX">Los Angeles</option>
+                            <option value="JFK">New York JFK</option>
+                            <option value="ATL">Atlanta</option>
+                            <option value="DFW">Dallas</option>
+                            <option value="DEN">Denver</option>
+                            <option value="SFO">San Francisco</option>
+                            <option value="MIA">Miami</option>
+                            <option value="SEA">Seattle</option>
+                            <option value="BOS">Boston</option>
+                            <option value="LAS">Las Vegas</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="button primary">
+                        Create Account
+                    </button>
+
+                    <p id="registration-message" role="status"></p>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Account Management -->
+    <section id="account" class="section alternate">
+        <div class="container">
+            <h2>My Account</h2>
+
+            <div class="card">
+                <h3>Customer Information</h3>
+
+                <div class="form-group">
+                    <label for="account-email">Account Email</label>
+                    <input
+                        type="email"
+                        id="account-email"
+                        placeholder="Enter your registered email"
+                    >
+                </div>
+
+                <button
+                    type="button"
+                    id="load-account"
+                    class="button secondary"
+                >
+                    Load Account
+                </button>
+
+                <div id="account-information"></div>
+            </div>
+
+            <div class="card">
+                <h3>My Addresses</h3>
+
+                <div id="address-list"></div>
+
+                <h4>Add Address</h4>
+
+                <form id="address-form">
+
+                    <div class="form-group">
+                        <label for="street">Street Address</label>
+                        <input type="text" id="street" required>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="city">City</label>
+                            <input type="text" id="city" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="state">State</label>
+                            <input type="text" id="state">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="country">Country</label>
+                            <input type="text" id="country" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="zip-code">ZIP / Postal Code</label>
+                            <input type="text" id="zip-code">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="button primary">
+                        Add Address
+                    </button>
+                </form>
+            </div>
+
+            <div class="card">
+                <h3>Payment Methods</h3>
+
+                <div id="payment-list"></div>
+
+                <h4>Add Payment Method</h4>
+
+                <form id="payment-form">
+
+                    <div class="form-group">
+                        <label for="cardholder-name">Cardholder Name</label>
+                        <input
+                            type="text"
+                            id="cardholder-name"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="card-number">Test Card Number</label>
+                        <input
+                            type="text"
+                            id="card-number"
+                            inputmode="numeric"
+                            maxlength="25"
+                            autocomplete="off"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="expiration-date">
+                                Expiration Date
+                            </label>
+                            <input
+                                type="date"
+                                id="expiration-date"
+                                required
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="billing-address">
+                                Billing Address
+                            </label>
+                            <select id="billing-address" required>
+                                <option value="">
+                                    Select billing address
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="button primary">
+                        Add Payment Method
+                    </button>
+
+                    <p class="form-note">
+                        For demonstration purposes only.
+                        Do not enter real credit card information.
+                    </p>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Booking Confirmation -->
+    <section id="booking-confirmation" class="section" hidden>
+        <div class="container">
+            <h2>Confirm Your Booking</h2>
+
+            <div class="card">
+                <div id="selected-flight-details"></div>
+
+                <form id="booking-form">
+
+                    <div class="form-group">
+                        <label for="booking-email">Customer Email</label>
+                        <input
+                            type="email"
+                            id="booking-email"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="booking-card">Payment Method</label>
+                        <select id="booking-card" required>
+                            <option value="">
+                                Select payment method
+                            </option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="button primary">
+                        Confirm Booking
+                    </button>
+
+                    <button
+                        type="button"
+                        id="cancel-selection"
+                        class="button secondary"
+                    >
+                        Cancel
+                    </button>
+
+                </form>
+
+                <p id="booking-message" role="status"></p>
+            </div>
+        </div>
+    </section>
+
+    <!-- My Bookings -->
+    <section id="bookings" class="section alternate">
+        <div class="container">
+            <h2>My Bookings</h2>
+
+            <div class="card">
+                <div class="form-group">
+                    <label for="bookings-email">Customer Email</label>
+                    <input
+                        type="email"
+                        id="bookings-email"
+                        placeholder="Enter your registered email"
+                    >
+                </div>
+
+                <button
+                    type="button"
+                    id="load-bookings"
+                    class="button primary"
+                >
+                    View My Bookings
+                </button>
+            </div>
+
+            <div id="bookings-list" class="results-container">
+                <p>Enter your email to view your reservations.</p>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<footer class="footer">
+    <div class="container">
+        <p>SkyRoute Flight Booking</p>
+        <p>CS 425 Database Organization Project</p>
+    </div>
+</footer>
+
+</body>
+</html>
