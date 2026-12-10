@@ -1,6 +1,10 @@
 const API_URL = window.location.origin;
 
 let selectedFlights = [];
+let outboundSelection = null;
+let returnSelection = null;
+let roundTripMode = false;
+let searchSeatClass = "Economy";
 let currentCustomer = "";
 let customerCards = [];
 
@@ -307,7 +311,9 @@ async function loadCards() {
         container.replaceChildren();
 
         if (!customerCards.length) {
-            container.append(createElement("p", "No payment methods saved."));
+            container.append(
+                createElement("p", "No payment methods saved.")
+            );
         }
 
         customerCards.forEach((card) => {
@@ -315,14 +321,85 @@ async function loadCards() {
 
             item.append(
                 createElement("p", card.cardholder_name),
-                createElement("p", card.card_number),
+                createElement("p", `****${card.last_four}`),
                 createElement("p", `Expires: ${card.expiration_date}`)
+            );
+
+            item.append(
+                createButton("Edit", () => editCard(card)),
+                createButton("Delete", () => deleteCard(card.card_id))
             );
 
             container.append(item);
         });
 
         updateBookingCards();
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// Edit payment method
+async function editCard(card) {
+    const name = prompt(
+        "Cardholder Name:",
+        card.cardholder_name
+    );
+
+    if (name === null) return;
+
+    const expiration = prompt(
+        "Expiration Date (YYYY-MM-DD):",
+        card.expiration_date
+    );
+
+    if (expiration === null) return;
+
+    const address = prompt(
+        "Billing Address ID:",
+        card.billing_address_id
+    );
+
+    if (address === null) return;
+
+    if (!name.trim() || !expiration.trim() || !Number(address)) {
+        alert("Invalid payment information.");
+        return;
+    }
+
+    try {
+        await apiRequest(`/card/${card.card_id}`, {
+            method: "PUT",
+            body: JSON.stringify({
+                customer_email: getCustomerEmail(),
+                cardholder_name: name.trim(),
+                expiration_date: expiration,
+                billing_address_id: Number(address)
+            })
+        });
+
+        await loadCards();
+        alert("Payment method updated.");
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// Delete payment method
+async function deleteCard(cardId) {
+    if (!confirm("Delete this payment method?")) return;
+
+    try {
+        await apiRequest(
+            `/card/${cardId}?email=${encodeURIComponent(getCustomerEmail())}`,
+            { method: "DELETE" }
+        );
+
+        await loadCards();
+        alert("Payment method deleted.");
+
     } catch (error) {
         alert(error.message);
     }
@@ -366,16 +443,21 @@ $("payment-form").addEventListener("submit", async (event) => {
     }
 });
 
-// Update booking payment options
+// Booking payment options
 function updateBookingCards() {
     const select = $("booking-card");
-    select.replaceChildren(new Option("Select payment method", ""));
+
+    select.replaceChildren(
+        new Option("Select payment method", "")
+    );
 
     customerCards.forEach((card) => {
-        select.add(new Option(
-            `${card.cardholder_name} (${card.card_number})`,
-            card.card_number
-        ));
+        select.add(
+            new Option(
+                `${card.cardholder_name} (****${card.last_four})`,
+                card.card_id
+            )
+        );
     });
 }
 
@@ -385,173 +467,273 @@ $("flight-search-form").addEventListener("submit", async (event) => {
 
     const origin = $("origin").value;
     const destination = $("destination").value;
-    const date = $("departure-date").value;
-    const sort = $("sort").value;
-    const tripType = $("trip-type").value;
+    const departureDate = $("departure-date").value;
+    const returnDate = $("return-date").value;
+
+    roundTripMode = $("trip-type").value === "round-trip";
+    searchSeatClass = $("seat-class").value;
+
+    outboundSelection = null;
+    returnSelection = null;
+    selectedFlights = [];
+
+    $("booking-confirmation").hidden = true;
 
     if (origin === destination) {
         alert("Departure and destination must be different.");
         return;
     }
 
-    const params = new URLSearchParams({
-        origin,
-        destination,
-        date,
-        sort
-    });
-
-    const container = $("flight-results");
-    container.replaceChildren(createElement("p", "Searching flights..."));
-
-    try {
-        const flights = await apiRequest(`/flights?${params}`);
-        displayFlights(flights);
-
-        if (tripType === "round-trip") {
-            const returnParams = new URLSearchParams({
-                origin: destination,
-                destination: origin,
-                date: $("return-date").value,
-                sort
-            });
-
-            const returnFlights = await apiRequest(
-                `/flights?${returnParams}`
-            );
-
-            container.append(
-                createElement("h3", "Available Return Flights")
-            );
-
-            displayFlights(returnFlights, true);
-        }
-
-        scrollToSection("results");
-    } catch (error) {
-        container.replaceChildren(createElement("p", error.message));
-    }
-});
-
-// Display flights
-function displayFlights(flights, append = false) {
-    const container = $("flight-results");
-
-    if (!append) container.replaceChildren();
-
-    if (!flights.length) {
-        container.append(createElement("p", "No available flights found."));
+    if (roundTripMode && returnDate < departureDate) {
+        alert("Return date must be on or after departure date.");
         return;
     }
 
-    const seatClass = $("seat-class").value;
-    const maxPrice = Number($("max-price").value) || Infinity;
-    const maxDuration = Number($("max-duration").value) || Infinity;
+    const container = $("flight-results");
+    container.replaceChildren(
+        createElement("p", "Searching available connections...")
+    );
 
-    let displayed = 0;
+    function buildParams(from, to, date) {
+        const params = new URLSearchParams({
+            origin: from,
+            destination: to,
+            date: date,
+            seat_class: searchSeatClass,
+            max_connections: $("max-connections").value,
+            sort: $("sort").value
+        });
 
-    flights.forEach((flight) => {
-        const price = seatClass === "First"
-            ? Number(flight.price_first)
-            : Number(flight.price_economy);
-
-        const available = seatClass === "First"
-            ? flight.available_first
-            : flight.available_economy;
-
-        const durationHours =
-            (new Date(flight.arrival_time) -
-             new Date(flight.departure_time)) / 3600000;
-
-        if (price > maxPrice || durationHours > maxDuration || available <= 0) {
-            return;
+        if ($("max-price").value) {
+            params.set("max_price", $("max-price").value);
         }
 
-        displayed++;
+        if ($("max-duration").value) {
+            params.set("max_duration", $("max-duration").value);
+        }
 
+        return params;
+    }
+
+    try {
+        const outbound = await apiRequest(
+            `/flights?${buildParams(origin, destination, departureDate)}`
+        );
+
+        container.replaceChildren();
+
+        container.append(
+            createElement("h3", "Outbound Flights")
+        );
+
+        displayItineraries(outbound, "outbound");
+
+        if (roundTripMode) {
+            const returning = await apiRequest(
+                `/flights?${buildParams(destination, origin, returnDate)}`
+            );
+
+            container.append(
+                createElement("h3", "Return Flights")
+            );
+
+            displayItineraries(returning, "return");
+        }
+
+        scrollToSection("results");
+
+    } catch (error) {
+        container.replaceChildren(
+            createElement("p", error.message)
+        );
+    }
+});
+
+// Display itineraries
+function displayItineraries(itineraries, direction) {
+    const container = $("flight-results");
+
+    if (!itineraries.length) {
+        container.append(
+            createElement("p", "No matching flights found.")
+        );
+        return;
+    }
+
+    itineraries.forEach((itinerary) => {
         const card = createElement("div", "", "result-card");
 
         card.append(
             createElement(
                 "h3",
-                `${flight.departure_airport} → ${flight.arrival_airport}`
-            ),
-            createElement(
-                "p",
-                `${flight.airline_code} ${flight.flight_number}`
-            ),
-            createElement(
-                "p",
-                `Departure: ${formatDate(flight.departure_time)}`
-            ),
-            createElement(
-                "p",
-                `Arrival: ${formatDate(flight.arrival_time)}`
-            ),
-            createElement(
-                "p",
-                `Duration: ${formatDuration(flight.duration)}`
-            ),
-            createElement(
-                "p",
-                `Price: ${formatMoney(price)}`
-            ),
-            createElement(
-                "p",
-                `Available ${seatClass} Seats: ${available}`
+                `${itinerary.origin} → ${itinerary.destination}`
             )
         );
 
         card.append(
-            createButton("Book Flight", () => {
-                selectFlight(flight, seatClass);
-            }, "button primary")
+            createElement(
+                "p",
+                itinerary.connections === 0
+                    ? "Direct Flight"
+                    : `${itinerary.connections} Connection(s)`
+            )
+        );
+
+        card.append(
+            createElement(
+                "p",
+                `Departure: ${formatDate(itinerary.departure_time)}`
+            ),
+            createElement(
+                "p",
+                `Arrival: ${formatDate(itinerary.arrival_time)}`
+            ),
+            createElement(
+                "p",
+                `Total Duration: ${itinerary.duration_hours.toFixed(2)} hours`
+            ),
+            createElement(
+                "p",
+                `Total Price: ${formatMoney(itinerary.total_price)}`
+            ),
+            createElement(
+                "p",
+                `Class: ${itinerary.seat_class}`
+            )
+        );
+
+        itinerary.flights.forEach((flight, index) => {
+            const leg = createElement("div", "", "flight-leg");
+
+            leg.append(
+                createElement(
+                    "p",
+                    `Flight ${index + 1}: ${flight.airline_code} ${flight.flight_number}`
+                ),
+                createElement(
+                    "p",
+                    `${flight.departure_airport} → ${flight.arrival_airport}`
+                ),
+                createElement(
+                    "p",
+                    `${formatDate(flight.departure_time)} → ${formatDate(flight.arrival_time)}`
+                ),
+                createElement(
+                    "p",
+                    `Price: ${formatMoney(flight.price)}`
+                )
+            );
+
+            card.append(leg);
+        });
+
+        card.append(
+            createButton(
+                direction === "outbound"
+                    ? "Select Outbound"
+                    : "Select Return",
+                () => selectItinerary(itinerary, direction),
+                "button primary"
+            )
         );
 
         container.append(card);
     });
-
-    if (!displayed) {
-        container.append(
-            createElement("p", "No flights match your preferences.")
-        );
-    }
 }
 
-// Select flight
-function selectFlight(flight, seatClass) {
-    selectedFlights = [{
-        airline_code: flight.airline_code,
-        flight_number: flight.flight_number,
-        flight_date: flight.flight_date,
-        seat_class: seatClass
-    }];
+// Select itinerary
+function selectItinerary(itinerary, direction) {
+    if (direction === "outbound") {
+        outboundSelection = itinerary;
+    } else {
+        returnSelection = itinerary;
+    }
+
+    if (roundTripMode) {
+        if (!outboundSelection || !returnSelection) {
+            alert(
+                direction === "outbound"
+                    ? "Outbound selected. Now select a return flight."
+                    : "Return selected. Now select an outbound flight."
+            );
+            return;
+        }
+
+        if (
+            new Date(returnSelection.departure_time) <=
+            new Date(outboundSelection.arrival_time)
+        ) {
+            alert("Your return flight must depart after your outbound trip arrives.");
+            return;
+        }
+    }
+
+    selectedFlights = [];
+
+    const itineraries = roundTripMode
+        ? [outboundSelection, returnSelection]
+        : [outboundSelection];
+
+    itineraries.forEach((trip) => {
+        trip.flights.forEach((flight) => {
+            selectedFlights.push({
+                airline_code: flight.airline_code,
+                flight_number: flight.flight_number,
+                flight_date: flight.flight_date,
+                seat_class: trip.seat_class
+            });
+        });
+    });
 
     const container = $("selected-flight-details");
     container.replaceChildren();
 
+    let totalPrice = 0;
+
+    itineraries.forEach((trip, index) => {
+        totalPrice += trip.total_price;
+
+        container.append(
+            createElement(
+                "h3",
+                roundTripMode
+                    ? (index === 0 ? "Outbound Trip" : "Return Trip")
+                    : "Selected Trip"
+            ),
+            createElement(
+                "p",
+                `${trip.origin} → ${trip.destination}`
+            ),
+            createElement(
+                "p",
+                `${trip.flights.length} Flight(s)`
+            ),
+            createElement(
+                "p",
+                `Price: ${formatMoney(trip.total_price)}`
+            )
+        );
+
+        trip.flights.forEach((flight) => {
+            container.append(
+                createElement(
+                    "p",
+                    `${flight.airline_code} ${flight.flight_number}: ${flight.departure_airport} → ${flight.arrival_airport}`
+                )
+            );
+        });
+    });
+
     container.append(
         createElement(
             "h3",
-            `${flight.departure_airport} → ${flight.arrival_airport}`
-        ),
-        createElement(
-            "p",
-            `${flight.airline_code} ${flight.flight_number}`
-        ),
-        createElement("p", `Class: ${seatClass}`),
-        createElement(
-            "p",
-            `Price: ${formatMoney(
-                seatClass === "First"
-                    ? flight.price_first
-                    : flight.price_economy
-            )}`
+            `Total Booking Price: ${formatMoney(totalPrice)}`
         )
     );
 
     $("booking-confirmation").hidden = false;
     $("booking-email").value = getCustomerEmail();
+
     scrollToSection("booking-confirmation");
 }
 
@@ -560,14 +742,14 @@ $("booking-form").addEventListener("submit", async (event) => {
     event.preventDefault();
 
     const email = $("booking-email").value.trim();
-    const card = $("booking-card").value;
+    const cardId = Number($("booking-card").value);
 
     if (!selectedFlights.length) {
         showMessage("booking-message", "Select a flight first.", false);
         return;
     }
 
-    if (!card) {
+    if (!cardId) {
         showMessage("booking-message", "Select a payment method.", false);
         return;
     }
@@ -577,7 +759,7 @@ $("booking-form").addEventListener("submit", async (event) => {
             method: "POST",
             body: JSON.stringify({
                 customer_email: email,
-                card_number: card,
+                card_id: cardId,
                 flights: selectedFlights
             })
         });

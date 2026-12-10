@@ -32,6 +32,7 @@ def execute_query(query, params=(), fetch=False, one=False):
         conn.close()
 
 def error_response(error):
+    app.logger.exception("Database operation failed", exc_info=error)
     if isinstance(error, IntegrityError):
         return jsonify({"error": "Invalid or conflicting database information"}), 409
     return jsonify({"error": "Database operation failed"}), 500
@@ -186,111 +187,287 @@ def delete_address(address_id):
     except Exception as e:
         return error_response(e)
 
-# Search direct flights
+# Search direct and connecting flights
 @app.route("/flights", methods=["GET"])
 def search_flights():
-    origin = request.args.get("origin")
-    destination = request.args.get("destination")
-    date = request.args.get("date")
+    from datetime import datetime, timedelta
+
+    origin = request.args.get("origin", "").upper()
+    destination = request.args.get("destination", "").upper()
+    date = request.args.get("date", "")
+    seat_class = request.args.get("seat_class", "Economy")
     sort = request.args.get("sort", "price")
 
-    if not origin or not destination or not date:
-        return jsonify({"error": "Origin, destination, and date required"}), 400
+    try:
+        max_connections = int(request.args.get("max_connections", 1))
+        max_price = float(request.args.get("max_price", "inf"))
+        max_duration = float(request.args.get("max_duration", "inf"))
+        travel_date = datetime.strptime(date, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid search parameters"}), 400
 
-    order = {
-        "price": "price_economy ASC",
-        "duration": "duration ASC"
-    }.get(sort, "price_economy ASC")
+    if not origin or not destination or origin == destination:
+        return jsonify({"error": "Invalid airports"}), 400
+
+    if seat_class not in ("Economy", "First"):
+        return jsonify({"error": "Invalid seat class"}), 400
+
+    if max_connections < 0 or max_connections > 3:
+        return jsonify({"error": "Maximum connections must be 0-3"}), 400
+
+    if max_price < 0 or max_duration <= 0:
+        return jsonify({"error": "Invalid price or duration limit"}), 400
 
     try:
         flights = execute_query(
-            f"""
-            SELECT *,
-                   arrival_time - departure_time AS duration,
-                   max_capacity_economy - (
-                       SELECT COUNT(*)
-                       FROM BOOKING_DETAIL bd
-                       WHERE bd.airline_code = f.airline_code
-                       AND bd.flight_number = f.flight_number
-                       AND bd.flight_date = f.flight_date
-                       AND bd.seat_class = 'Economy'
-                   ) AS available_economy,
-                   max_capacity_first - (
-                       SELECT COUNT(*)
-                       FROM BOOKING_DETAIL bd
-                       WHERE bd.airline_code = f.airline_code
-                       AND bd.flight_number = f.flight_number
-                       AND bd.flight_date = f.flight_date
-                       AND bd.seat_class = 'First'
-                   ) AS available_first
+            """
+            SELECT
+                f.airline_code,
+                f.flight_number,
+                f.flight_date,
+                f.departure_airport,
+                f.arrival_airport,
+                f.departure_time,
+                f.arrival_time,
+                f.price_economy,
+                f.price_first,
+                f.max_capacity_economy - COUNT(bd.booking_id)
+                    FILTER (WHERE bd.seat_class = 'Economy')
+                    AS available_economy,
+                f.max_capacity_first - COUNT(bd.booking_id)
+                    FILTER (WHERE bd.seat_class = 'First')
+                    AS available_first
             FROM FLIGHT f
-            WHERE departure_airport = %s
-            AND arrival_airport = %s
-            AND flight_date = %s
-            ORDER BY {order}
+            LEFT JOIN BOOKING_DETAIL bd
+                ON f.airline_code = bd.airline_code
+                AND f.flight_number = bd.flight_number
+                AND f.flight_date = bd.flight_date
+            WHERE f.flight_date BETWEEN %s AND %s
+            GROUP BY
+                f.airline_code,
+                f.flight_number,
+                f.flight_date
+            ORDER BY f.departure_time
             """,
-            (origin, destination, date),
+            (travel_date, travel_date + timedelta(days=2)),
             fetch=True
         )
 
+        available_key = (
+            "available_first"
+            if seat_class == "First"
+            else "available_economy"
+        )
+
+        price_key = (
+            "price_first"
+            if seat_class == "First"
+            else "price_economy"
+        )
+
         flights = [
-            flight for flight in flights
-            if flight["available_economy"] > 0
-            or flight["available_first"] > 0
+            dict(f) for f in flights
+            if f[available_key] > 0
         ]
 
-        return jsonify(flights)
+        routes = {}
+
+        for flight in flights:
+            airport = flight["departure_airport"]
+            routes.setdefault(airport, []).append(flight)
+
+        results = []
+        max_legs = max_connections + 1
+
+        def find_connections(
+            airport, path, visited, total_price, start_time
+        ):
+            if len(path) >= max_legs:
+                return
+
+            for flight in routes.get(airport, []):
+                next_airport = flight["arrival_airport"]
+
+                if next_airport in visited:
+                    continue
+
+                if path:
+                    layover = (
+                        flight["departure_time"]
+                        - path[-1]["arrival_time"]
+                    ).total_seconds() / 60
+
+                    if layover < 30:
+                        continue
+
+                elif flight["flight_date"] != travel_date:
+                    continue
+
+                new_price = total_price + float(flight[price_key])
+
+                if new_price > max_price:
+                    continue
+
+                departure = (
+                    start_time if path
+                    else flight["departure_time"]
+                )
+
+                duration = (
+                    flight["arrival_time"] - departure
+                ).total_seconds() / 3600
+
+                if duration > max_duration:
+                    continue
+
+                new_path = path + [flight]
+
+                if next_airport == destination:
+                    itinerary = {
+                        "origin": origin,
+                        "destination": destination,
+                        "departure_time": departure.isoformat(),
+                        "arrival_time": flight["arrival_time"].isoformat(),
+                        "duration_hours": round(duration, 2),
+                        "connections": len(new_path) - 1,
+                        "total_price": round(new_price, 2),
+                        "seat_class": seat_class,
+                        "flights": []
+                    }
+
+                    for leg in new_path:
+                        itinerary["flights"].append({
+                            "airline_code": leg["airline_code"],
+                            "flight_number": leg["flight_number"],
+                            "flight_date": leg["flight_date"].isoformat(),
+                            "departure_airport": leg["departure_airport"],
+                            "arrival_airport": leg["arrival_airport"],
+                            "departure_time": leg["departure_time"].isoformat(),
+                            "arrival_time": leg["arrival_time"].isoformat(),
+                            "price": float(leg[price_key]),
+                            "seat_class": seat_class
+                        })
+
+                    results.append(itinerary)
+
+                else:
+                    find_connections(
+                        next_airport,
+                        new_path,
+                        visited | {next_airport},
+                        new_price,
+                        departure
+                    )
+
+        find_connections(origin, [], {origin}, 0, None)
+
+        if sort == "duration":
+            results.sort(
+                key=lambda x: (x["duration_hours"], x["total_price"])
+            )
+        else:
+            results.sort(
+                key=lambda x: (x["total_price"], x["duration_hours"])
+            )
+
+        return jsonify(results)
+
     except Exception as e:
         return error_response(e)
 
-# Add credit card
-@app.route("/card", methods=["POST"])
-def add_card():
-    data = request.get_json(silent=True) or {}
-
-    required = [
-        "card_number", "cardholder_name",
-        "expiration_date", "customer_email",
-        "billing_address_id"
-    ]
-
-    if any(not data.get(field) for field in required):
-        return jsonify({"error": "Missing payment information"}), 400
-
-    try:
-        execute_query(
-            """
-            INSERT INTO CREDIT_CARD
-            (card_number, cardholder_name, expiration_date,
-             customer_email, billing_address_id)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            tuple(data[field] for field in required)
-        )
-        return jsonify({"message": "Payment method added"}), 201
-    except Exception as e:
-        return error_response(e)
-
-# View credit cards
+# View payment methods
 @app.route("/cards/<email>", methods=["GET"])
 def get_cards(email):
     try:
         cards = execute_query(
             """
-            SELECT card_number, cardholder_name,
-                   expiration_date, billing_address_id
+            SELECT card_id, cardholder_name,
+                   expiration_date, billing_address_id,
+                   RIGHT(card_number, 4) AS last_four
             FROM CREDIT_CARD
             WHERE customer_email = %s
+            ORDER BY card_id
             """,
             (email,),
             fetch=True
         )
 
-        for card in cards:
-            number = card["card_number"]
-            card["card_number"] = "****" + number[-4:]
-
         return jsonify(cards)
+
+    except Exception as e:
+        return error_response(e)
+
+# Update payment method
+@app.route("/card/<int:card_id>", methods=["PUT"])
+def update_card(card_id):
+    data = request.get_json(silent=True) or {}
+
+    email = data.get("customer_email")
+
+    if not email:
+        return jsonify({"error": "Customer email required"}), 400
+
+    try:
+        result = execute_query(
+            """
+            UPDATE CREDIT_CARD
+            SET cardholder_name = COALESCE(%s, cardholder_name),
+                expiration_date = COALESCE(%s, expiration_date),
+                billing_address_id = COALESCE(%s, billing_address_id)
+            WHERE card_id = %s
+            AND customer_email = %s
+            RETURNING card_id
+            """,
+            (
+                data.get("cardholder_name"),
+                data.get("expiration_date"),
+                data.get("billing_address_id"),
+                card_id,
+                email
+            ),
+            one=True
+        )
+
+        if not result:
+            return jsonify({"error": "Payment method not found"}), 404
+
+        return jsonify({"message": "Payment method updated"})
+
+    except Exception as e:
+        return error_response(e)
+
+# Delete payment method
+@app.route("/card/<int:card_id>", methods=["DELETE"])
+def delete_card(card_id):
+    email = request.args.get("email")
+
+    if not email:
+        return jsonify({"error": "Customer email required"}), 400
+
+    try:
+        result = execute_query(
+            """
+            DELETE FROM CREDIT_CARD
+            WHERE card_id = %s
+            AND customer_email = %s
+            AND NOT EXISTS (
+                SELECT 1
+                FROM BOOKING b
+                WHERE b.card_number = CREDIT_CARD.card_number
+            )
+            RETURNING card_id
+            """,
+            (card_id, email),
+            one=True
+        )
+
+        if not result:
+            return jsonify({
+                "error": "Payment method not found or used by an existing booking"
+            }), 409
+
+        return jsonify({"message": "Payment method deleted"})
+
     except Exception as e:
         return error_response(e)
 
@@ -300,10 +477,10 @@ def book_flight():
     data = request.get_json(silent=True) or {}
 
     email = data.get("customer_email")
-    card = data.get("card_number")
+    card_id = data.get("card_id")
     flights = data.get("flights")
 
-    if not email or not card or not isinstance(flights, list) or not flights:
+    if not email or not card_id or not isinstance(flights, list) or not flights:
         return jsonify({"error": "Customer, card, and flights required"}), 400
 
     conn = None
@@ -315,14 +492,19 @@ def book_flight():
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT 1 FROM CREDIT_CARD
-                    WHERE card_number = %s AND customer_email = %s
+                    SELECT card_number
+                    FROM CREDIT_CARD
+                    WHERE card_id = %s AND customer_email = %s
                     """,
-                    (card, email)
+                    (card_id, email)
                 )
 
-                if not cur.fetchone():
+                payment = cur.fetchone()
+
+                if not payment:
                     return jsonify({"error": "Invalid payment method"}), 400
+
+                card = payment["card_number"]
 
                 seen = set()
 
